@@ -421,22 +421,21 @@ impl<'m> Warm<'m> {
         bytes <= self.budget as u64 || self.disk.as_ref().is_some_and(|d| d.holds(bytes))
     }
 
-    /// Keeps a copy of `state`, which `tokens` produced and whose next-token
+    /// Keeps `state`, which `tokens` produced and whose next-token
     /// logits are `logits`, with its marks off the grid thinned out as
     /// [`replaced`] says. Entries it makes redundant are dropped, and the
-    /// least recently used ones go once memory is over budget. The copy
+    /// least recently used ones go once memory is over budget. The state
     /// stays in memory when it fits the memory budget and goes to disk when
     /// it fits the disk's, with the write running in the background; one
     /// that fits neither is not kept. An error means only that the write
     /// could not start.
-    pub fn insert(&mut self, tokens: &[u32], state: &State, logits: &[f32]) -> io::Result<()> {
+    pub fn insert(&mut self, tokens: &[u32], mut state: State, logits: &[f32]) -> io::Result<()> {
         assert_eq!(tokens.len(), state.len(), "tokens do not match the state");
         assert_eq!(
             logits.len(),
             self.model.n_vocab(),
             "logits of another model"
         );
-        let mut state = state.clone();
         let marks: Vec<usize> = state.marks().collect();
         state.marks.retain(|m| !replaced(&marks, m.pos, self.grid));
         let in_place = self
