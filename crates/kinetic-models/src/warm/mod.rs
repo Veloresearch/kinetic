@@ -385,20 +385,19 @@ impl<'m> Warm<'m> {
         tokens as f64 * self.rate >= 2.0 * bytes as f64 * restore
     }
 
-    /// Keeps a copy of `state`, which `tokens` produced and whose next-token
+    /// Keeps `state`, which `tokens` produced and whose next-token
     /// logits are `logits`, with its marks off the grid thinned out as
     /// [`replaced`] says. Entries it makes redundant are dropped, and the
     /// least recently used ones go once memory is over budget. The copy is
     /// in memory either way and the disk write runs in the background; an
     /// error means only that the write could not start.
-    pub fn insert(&mut self, tokens: &[u32], state: &State, logits: &[f32]) -> io::Result<()> {
+    pub fn insert(&mut self, tokens: &[u32], mut state: State, logits: &[f32]) -> io::Result<()> {
         assert_eq!(tokens.len(), state.len(), "tokens do not match the state");
         assert_eq!(
             logits.len(),
             self.model.n_vocab(),
             "logits of another model"
         );
-        let mut state = state.clone();
         let marks: Vec<usize> = state.marks().collect();
         state.marks.retain(|m| !replaced(&marks, m.pos, self.grid));
         let in_place = self

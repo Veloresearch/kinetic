@@ -330,7 +330,7 @@ impl<'a> Run<Model<'a>> for CpuBackend<'a> {
         if let (Some(warm), Some(k)) = (self.warm.as_mut(), keep) {
             // The state is kept in memory either way; a failed disk write
             // only means the next run starts colder.
-            let _ = warm.insert(&k.tokens, &k.state, &k.logits);
+            let _ = warm.insert(&k.tokens, k.state, &k.logits);
         }
         // Placeholder tokens do not tell images apart, so a sequence with
         // images is never reused.

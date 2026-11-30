@@ -389,7 +389,7 @@ impl<'a> CudaBackend<'a> {
         if let Some(warm) = self.warm.as_mut() {
             // The state is kept in memory either way; a failed disk write
             // only means the next run starts colder.
-            let _ = warm.insert(&k.tokens, &state, &k.logits);
+            let _ = warm.insert(&k.tokens, state, &k.logits);
         }
     }
 
