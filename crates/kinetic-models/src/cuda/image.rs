@@ -24,7 +24,7 @@ impl CudaModel<'_> {
             match *input {
                 Input::Tokens([]) => {}
                 Input::Tokens(tokens) => {
-                    self.forward(state, tokens, false, false)?;
+                    self.forward(state, tokens, false, false, true)?;
                 }
                 Input::Image {
                     rows,
