@@ -6,6 +6,21 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 
 ## [Unreleased]
 
+### Fixed
+
+- Warm Start resumes from a state too big for its memory, straight from
+  the file, where it dropped the state after reading it and ran the prompt
+  from the start; on Qwen3.8 27B that was every prompt over about 4.5k
+  tokens. A state too big for the disk is no longer written, which deleted
+  every older file as the cache directory was trimmed.
+
+### Changed
+
+- Warm Start keeps an eighth of the RAM, from 1 to 8 GiB, for prompt
+  states, and four times that on disk but at most a quarter of the free
+  space, where it kept 1 GiB and 2 GiB; `--cache-memory` and
+  `--cache-disk` set them.
+
 ## [0.1.1] - 2026-11-27
 
 Inkling 2 Mini on NVIDIA and AMD GPUs, also on cards with 6 GB, macOS on
