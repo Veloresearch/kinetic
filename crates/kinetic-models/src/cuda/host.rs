@@ -283,6 +283,40 @@ impl CudaModel<'_> {
         Ok(to)
     }
 
+    /// Runs `tokens`, marking `state` as [`Runner::mark`] does at each
+    /// length in `marks`, ascending and inside the run, and returns the
+    /// logits after the last token. Only the last stretch goes through the
+    /// output head, so the passes before a mark run as in a cold prompt,
+    /// two at once where they can.
+    pub fn run_marked(
+        &self,
+        model: &Model,
+        state: &mut CudaState,
+        tokens: &[u32],
+        marks: &[usize],
+    ) -> kinetic_cuda::Result<Vec<f32>> {
+        let mut rest = tokens;
+        let mut logits = Vec::new();
+        for &m in marks {
+            assert!(
+                m > state.pos && m - state.pos <= rest.len(),
+                "a mark outside the run"
+            );
+            let (stretch, tail) = rest.split_at(m - state.pos);
+            let last = tail.is_empty();
+            let out = self.forward(state, stretch, false, last, last)?;
+            if last {
+                logits = out.logits;
+            }
+            self.mark(model, state)?;
+            rest = tail;
+        }
+        if !rest.is_empty() {
+            logits = self.forward(state, rest, false, true, true)?.logits;
+        }
+        Ok(logits)
+    }
+
     /// Keeps host copies of the layers a truncation cannot cut back in
     /// place, as [`Model::mark`] does.
     fn mark(&self, model: &Model, state: &mut CudaState) -> kinetic_cuda::Result<()> {
@@ -426,6 +460,10 @@ impl Runner for CudaRunner<'_, '_> {
 
     fn mark(&self, state: &mut CudaState) {
         device(self.gpu.mark(self.model, state));
+    }
+
+    fn forward_marked(&self, state: &mut CudaState, tokens: &[u32], marks: &[usize]) -> Vec<f32> {
+        device(self.gpu.run_marked(self.model, state, tokens, marks))
     }
 
     fn restore_rate(&self) -> f64 {

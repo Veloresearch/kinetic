@@ -889,7 +889,7 @@ impl<'m> CudaModel<'m> {
         tokens: &[u32],
         all_logits: bool,
     ) -> kinetic_cuda::Result<Forward> {
-        let out = self.forward(state, tokens, all_logits, true)?;
+        let out = self.forward(state, tokens, all_logits, true, true)?;
         Ok(Forward {
             logits: out.logits,
             hidden: out.hidden,
@@ -905,7 +905,7 @@ impl<'m> CudaModel<'m> {
         tokens: &[u32],
         all_rows: bool,
     ) -> kinetic_cuda::Result<(Vec<u32>, Vec<f32>)> {
-        let out = self.forward(state, tokens, all_rows, false)?;
+        let out = self.forward(state, tokens, all_rows, false, true)?;
         Ok((out.greedy, out.hidden))
     }
 
@@ -1004,15 +1004,19 @@ impl<'m> CudaModel<'m> {
         }
     }
 
+    /// Runs `tokens`; with `head`, the last row, or every row with
+    /// `all_rows`, also goes through the output head, and with `logits` its
+    /// logits come back.
     fn forward(
         &self,
         state: &mut CudaState,
         tokens: &[u32],
         all_rows: bool,
         logits: bool,
+        head: bool,
     ) -> kinetic_cuda::Result<Output> {
         let Some(spare) = self.spare.as_ref().filter(|_| tokens.len() > MAX_BATCH) else {
-            return self.forward_rows(state, tokens, all_rows, logits);
+            return self.forward_rows(state, tokens, all_rows, logits, head);
         };
         let mut spare = spare.borrow_mut();
         // the decode graph reads the state's own buffers
@@ -1020,7 +1024,7 @@ impl<'m> CudaModel<'m> {
         let shift = state.work.batch.grid_shift();
         spare.swap(&mut state.work);
         state.work.batch.set_grid_shift(shift);
-        let out = self.forward_rows(state, tokens, all_rows, logits);
+        let out = self.forward_rows(state, tokens, all_rows, logits, head);
         spare.swap(&mut state.work);
         state.steps = steps;
         out
@@ -1032,7 +1036,10 @@ impl<'m> CudaModel<'m> {
         tokens: &[u32],
         all_rows: bool,
         logits: bool,
+        head: bool,
     ) -> kinetic_cuda::Result<Output> {
+        debug_assert!(head || !all_rows, "all rows without the head");
+        let all_rows = all_rows && head;
         self.check_tokens(tokens)?;
         if state.pos + tokens.len() > self.context {
             return Err(shape(format!(
@@ -1059,7 +1066,7 @@ impl<'m> CudaModel<'m> {
         };
         let passes = self.routes_on_host() && self.network.is_none();
         if passes && since.is_none() && !all_rows && tokens.len() > MAX_BATCH {
-            self.forward_passes(state, tokens, logits, &mut out)?;
+            self.forward_passes(state, tokens, logits, head, &mut out)?;
             return Ok(out);
         }
         let mut staging = self.staging.borrow_mut();
@@ -1070,7 +1077,7 @@ impl<'m> CudaModel<'m> {
         let paired = self.overlap.is_some() && since.is_none() && !all_rows && !whole;
         let chunks: Vec<&[u32]> = match (whole, paired) {
             (true, _) => vec![tokens],
-            (false, true) => paired_batches(tokens, state.pos, self.batch_rows()),
+            (false, true) => paired_batches(tokens, state.pos, self.batch_rows(), head),
             (false, false) => {
                 batches(tokens, state.pos, since.is_none(), self.batch_rows()).collect()
             }
@@ -1079,7 +1086,9 @@ impl<'m> CudaModel<'m> {
         while at < chunks.len() {
             // Two passes that read no logits run at once where they can.
             if let Some(o) = &self.overlap {
-                if since.is_none() && !all_rows && at + 2 < chunks.len() {
+                // the last pass reads the head on its own
+                let headed = usize::from(head);
+                if since.is_none() && !all_rows && at + 2 + headed <= chunks.len() {
                     let (a, b) = (chunks[at], chunks[at + 1]);
                     let hidden = &mut out.hidden[done * d..][..(a.len() + b.len()) * d];
                     self.run_pair(state, o, a, b, hidden)?;
@@ -1092,7 +1101,7 @@ impl<'m> CudaModel<'m> {
             at += 1;
             let n = chunk.len();
             let last = done + n == tokens.len();
-            let head = match (all_rows, last) {
+            let head = match (all_rows, last && head) {
                 (true, _) => Some(0..n),
                 (false, true) => Some(n - 1..n),
                 (false, false) => None,
@@ -1348,6 +1357,7 @@ impl<'m> CudaModel<'m> {
         state: &mut CudaState,
         tokens: &[u32],
         logits: bool,
+        head: bool,
         out: &mut Output,
     ) -> kinetic_cuda::Result<()> {
         let (d, vocab) = (self.n_embd, self.n_vocab());
@@ -1355,6 +1365,9 @@ impl<'m> CudaModel<'m> {
             let hidden = &mut out.hidden[i * PASS_ROWS * d..][..pass.len() * d];
             self.queue_pass(&mut state.work, state.pos, pass, hidden)?;
             state.pos += pass.len();
+        }
+        if !head {
+            return Ok(());
         }
         let last = (tokens.len() - 1) % MAX_BATCH;
         let s = &mut state.work.scratch;
@@ -1745,7 +1758,7 @@ impl Drop for ExactRows<'_> {
 /// that over, stay as [`batches`] cuts them.
 /// Results do not change, as they do not depend on where the grid cuts a
 /// prompt.
-fn paired_batches(tokens: &[u32], pos: usize, rows: usize) -> Vec<&[u32]> {
+fn paired_batches(tokens: &[u32], pos: usize, rows: usize, head: bool) -> Vec<&[u32]> {
     let len = prefill_len(tokens, pos, true);
     if len < 2 * PAIRED_FROM {
         return batches(tokens, pos, true, rows).collect();
@@ -1753,7 +1766,7 @@ fn paired_batches(tokens: &[u32], pos: usize, rows: usize) -> Vec<&[u32]> {
     // cuts at absolute multiples of the grid
     let first = (pos.next_multiple_of(PREFILL_GRID) - pos).min(len);
     let end = (pos + len) / PREFILL_GRID * PREFILL_GRID - pos;
-    let paired = match len < tokens.len() {
+    let paired = match len < tokens.len() || !head {
         true => end,
         // a last batch of at most the grid, read for the logits
         false => (pos + len - 1) / PREFILL_GRID * PREFILL_GRID - pos,
@@ -1851,7 +1864,7 @@ mod paired_tests {
                 8192,
             ] {
                 let t = &tokens[..len];
-                let got = paired_batches(t, pos, 1024);
+                let got = paired_batches(t, pos, 1024, true);
                 assert_eq!(got.concat(), t, "pos {pos} len {len}");
                 let plain: Vec<&[u32]> = batches(t, pos, true, 1024).collect();
                 let prefill = prefill_len(t, pos, true);
