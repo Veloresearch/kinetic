@@ -160,6 +160,8 @@ seeded answer is the same for the same seed.
 | `--gpus <LIST>` | CUDA GPUs to spread the layers over, such as `0,1`; the first also holds the embeddings and output head [default: 0]; see [Devices](devices.md#several-gpus) |
 | `--cache-dir <DIR>` | where Warm Start keeps prompt states [default: `kinetic/warm` in the user's cache directory] |
 | `--no-prompt-cache` | run every prompt from its first token; same as `--off warm-start` |
+| `--cache-memory <GIB>` | memory for states of earlier prompts; a state that does not fit is resumed from disk [default: an eighth of the RAM, from 1 to 8] |
+| `--cache-disk <GIB>` | disk space for states of earlier prompts [default: four times `--cache-memory` or its default, whichever is larger, but at most a quarter of the space free beside the cache's own files] |
 | `--cache-spacing <N>` | tokens between the states Warm Start keeps inside a prompt on models with recurrent layers, a multiple of 32 up to 8192; closer resumes more prompts and takes more memory, and a GPU rounds it up to its prompt batch [default: 256] |
 | `--off <LIST>` | turn speed technologies off, comma-separated: `rad1`, `warm-start`, `zero-wait`, `shortlist`, `torque`, `convoy`; `coopmat` runs Vulkan prompts without the matrix units, as decoding does |
 | `--cache-type-k <f16\|q8_0>`, `--cache-type-v <f16\|q8_0>` | how the CUDA cache stores keys and values; `q8_0` takes about half the memory but changes outputs [default: f16]; see [Devices](devices.md#memory) |
@@ -267,8 +269,8 @@ model gets the chat and completion endpoints, an embedding model the
 embeddings endpoint and a reranker the rerank endpoint; see the
 [server API](server.md). Embedding and reranking models run on the CPU.
 
-Warm Start keeps the states of earlier prompts in memory (up to 1 GiB) and
-under `--cache-dir` (up to 2 GiB, least recently used out first), so a
+Warm Start keeps the states of earlier prompts in memory (`--cache-memory`)
+and under `--cache-dir` (`--cache-disk`, least recently used out first), so a
 prompt that starts like an earlier one, even from before a restart, only
 runs its new tokens. It works on the CPU and on the GPU, resumes only when
 that is faster than recomputing, and gives exactly the answer a cold run
