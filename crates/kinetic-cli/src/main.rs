@@ -55,8 +55,12 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>
 /// Context length used when the model allows more and -c is not given.
 const DEFAULT_CONTEXT: usize = 32768;
 /// Bytes of prompt states the warm cache keeps in memory and on disk.
-const WARM_MEMORY: usize = 1 << 30;
-const WARM_DISK: u64 = 2 << 30;
+/// Bounds of the prompt cache's default share of memory, an eighth of it.
+const WARM_MEMORY: (u64, u64) = (1 << 30, 8 << 30);
+/// The prompt cache's default room on disk, in times its memory, and
+/// most of the free disk space it may take.
+const WARM_DISK_PER_MEMORY: u64 = 4;
+const WARM_DISK_SHARE: u64 = 4;
 
 #[derive(Parser)]
 #[command(
@@ -373,6 +377,15 @@ struct RuntimeArgs {
     /// takes more memory, and a GPU rounds it up to its prompt batch
     #[arg(long, value_name = "N", default_value_t = 256, value_parser = cache_spacing)]
     cache_spacing: usize,
+    /// GiB of memory for states of earlier prompts; a state that does not
+    /// fit is resumed from disk [default: an eighth of the RAM, from 1 to 8]
+    #[arg(long, value_name = "GIB", value_parser = gib, conflicts_with = "no_prompt_cache")]
+    cache_memory: Option<u64>,
+    /// GiB of disk for states of earlier prompts [default: four times
+    /// --cache-memory or its default, whichever is larger, but at most a
+    /// quarter of the space free beside the cache's own files]
+    #[arg(long, value_name = "GIB", value_parser = gib, conflicts_with = "no_prompt_cache")]
+    cache_disk: Option<u64>,
     /// How the CUDA cache stores keys; q8_0 takes about half the memory of
     /// f16 but rounds them, so outputs change
     #[arg(long, value_enum, value_name = "TYPE", default_value_t = CacheType::F16)]
@@ -1233,11 +1246,20 @@ fn warm_cache<'a>(
     }
     let id = warm::model_id(path).ok()?;
     let id = device.map_or(id, |d| warm::device_id(id, d));
-    let new = || Warm::new(model, id, WARM_MEMORY).marks_every(runtime.cache_spacing);
+    let (least, most) = WARM_MEMORY;
+    let share = (system::machine().ram_total / 8).clamp(least, most);
+    let memory = runtime.cache_memory.unwrap_or(share);
+    let new = || Warm::new(model, id, memory as usize).marks_every(runtime.cache_spacing);
     let Some(dir) = runtime.cache_dir.clone().or_else(warm::default_dir) else {
         return Some(new());
     };
-    match new().with_disk(&dir, WARM_DISK) {
+    let disk = runtime.cache_disk.unwrap_or_else(|| {
+        // the files already there count as free, or each restart would
+        // trim the cache further
+        let free = system::disk_free(&dir).map_or(u64::MAX, |f| f + warm::disk_bytes(&dir));
+        (memory.max(share).saturating_mul(WARM_DISK_PER_MEMORY)).min(free / WARM_DISK_SHARE)
+    });
+    match new().with_disk(&dir, disk) {
         Ok(w) => Some(w),
         Err(e) => {
             eprintln!(
@@ -1246,6 +1268,17 @@ fn warm_cache<'a>(
             );
             Some(new())
         }
+    }
+}
+
+/// The most GiB a size flag takes.
+const MAX_GIB: f64 = (1u64 << 20) as f64;
+
+/// A size in GiB, such as 4 or 0.5, in bytes.
+fn gib(arg: &str) -> std::result::Result<u64, String> {
+    match arg.parse::<f64>() {
+        Ok(g) if (0.0..=MAX_GIB).contains(&g) => Ok((g * (1u64 << 30) as f64) as u64),
+        _ => Err(format!("a number of GiB up to {MAX_GIB}, such as 4 or 0.5")),
     }
 }
 
