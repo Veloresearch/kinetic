@@ -5,10 +5,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use kinetic_cuda::MAX_BATCH;
-use kinetic_models::cuda::{CudaModel, CudaRunner, CudaState, Placement, PREFILL_GRID};
+use kinetic_models::cuda::{CudaModel, CudaRunner, CudaState, Placement, Snapshot, PREFILL_GRID};
 use kinetic_models::speculative::{Decoder, Ensemble, Policy};
 use kinetic_models::warm::{Runner, Warm};
-use kinetic_models::{LoadError, Model, State};
+use kinetic_models::{LoadError, Model};
 
 use crate::backend::{image_inputs, Backend, Job, PromptImage, Timings};
 use crate::cpu::CpuBackend;
@@ -34,16 +34,20 @@ pub struct CudaBackend<'a> {
     /// up to, or comes back to; see [`CudaBackend::settle`].
     unsettled: Option<usize>,
     warm: Option<Warm<'a>>,
+    /// A prompt's state in `cached` still to copy into `warm`; see
+    /// [`CudaBackend::keep_for`].
+    keep: Option<Keep>,
     cpu: CpuBackend<'a>,
     device: String,
     /// Most draft tokens per step when the device runs only this request.
     max_draft: usize,
 }
 
-/// A prompt's state to keep in the warm cache once the reply is out.
+/// A prompt's state to keep in the warm cache, copied to the host from
+/// the sequence that went on from it while the backend is idle.
 struct Keep {
     tokens: Vec<u32>,
-    state: State,
+    snap: Snapshot,
     logits: Vec<f32>,
 }
 
@@ -130,6 +134,7 @@ impl<'a> CudaBackend<'a> {
             ahead: None,
             unsettled: None,
             warm: None,
+            keep: None,
             cpu: CpuBackend::new(model),
             model,
             device,
@@ -209,6 +214,7 @@ impl<'a> CudaBackend<'a> {
             max_draft: self.max_draft,
             ahead: None,
             unsettled: None,
+            keep: None,
         })
     }
 
@@ -226,6 +232,7 @@ impl<'a> CudaBackend<'a> {
         prompt: &[u32],
         policy: &mut impl Policy<CudaModel<'a>>,
     ) -> (Sequence<CudaState>, usize, Option<Keep>) {
+        self.keep_for(prompt);
         self.settle_for(prompt);
         if let Some(from) = self.unsettled.take() {
             self.cut(prompt, from);
@@ -256,14 +263,15 @@ impl<'a> CudaBackend<'a> {
                     spare: Cell::new(old.map(|s| s.state)),
                 };
                 let p = warm.prefill_on(&runner, head);
+                let mut state = p.state;
                 let worth = p.hit < head.len() && warm.worth_keeping(&runner, head.len());
                 let keep = worth.then(|| Keep {
                     tokens: head.to_vec(),
-                    state: device(self.gpu.host_state(self.model, &p.state)),
+                    snap: device(self.gpu.snapshot(self.model, &mut state)),
                     logits: p.logits,
                 });
                 let seq = Sequence {
-                    state: p.state,
+                    state,
                     tokens: head.to_vec(),
                 };
                 (seq, p.hit, keep)
@@ -359,6 +367,32 @@ impl<'a> CudaBackend<'a> {
         }
     }
 
+    /// Copies the state kept for the warm cache to the host now, unless
+    /// `prompt` goes on from the cached sequence: running it leaves the
+    /// rows the copy reads as they are, so the copy can wait for the
+    /// backend to be idle.
+    fn keep_for(&mut self, prompt: &[u32]) {
+        let tokens = self.settled_tokens();
+        if prompt.len() <= tokens.len() || !prompt.starts_with(tokens) {
+            self.keep_now();
+        }
+    }
+
+    /// Copies the state kept for the warm cache, if any, from the cached
+    /// sequence into the cache.
+    fn keep_now(&mut self) {
+        let Some(k) = self.keep.take() else {
+            return;
+        };
+        let seq = self.cached.as_ref().expect("the sequence of a kept state");
+        let state = device(self.gpu.host_state_from(self.model, &seq.state, k.snap));
+        if let Some(warm) = self.warm.as_mut() {
+            // The state is kept in memory either way; a failed disk write
+            // only means the next run starts colder.
+            let _ = warm.insert(&k.tokens, state, &k.logits);
+        }
+    }
+
     /// Settles the reply that ends the cached sequence, if it is not yet,
     /// when `prompt` continues the sequence: the reply runs again only
     /// before a request that goes on from it, not before the response ends.
@@ -419,6 +453,7 @@ impl<'a> CudaBackend<'a> {
         images: &[PromptImage],
         policy: &mut impl Policy<CudaModel<'a>>,
     ) -> Sequence<CudaState> {
+        self.keep_now();
         self.decoder.reset(&*self.gpu);
         self.unsettled = None;
         let old = self.cached.take().map(|s| s.state);
@@ -509,6 +544,7 @@ impl<'a> CudaBackend<'a> {
     }
 
     fn ahead_of(&mut self, prompt: &[u32]) -> usize {
+        self.keep_for(prompt);
         self.settle_for(prompt);
         self.rewind(prompt);
         let fresh = self.warm.is_some();
@@ -589,13 +625,12 @@ impl<'a> Run<CudaModel<'a>> for CudaBackend<'a> {
         let generated =
             sequence::decode(&*self.gpu, &mut self.decoder, policy, &mut seq, job, emit);
         let decode = start.elapsed();
-        if let (Some(warm), Some(k)) = (self.warm.as_mut(), keep) {
-            // The state is kept in memory either way; a failed disk write
-            // only means the next run starts colder.
-            let _ = warm.insert(&k.tokens, &k.state, &k.logits);
-        }
         // placeholder tokens do not tell images apart
         self.cached = job.images.is_empty().then_some(seq);
+        // copied once the response is out, from the rows the reply left;
+        // a request that went on from the sequence leaves an earlier one
+        debug_assert!(keep.is_none() || self.keep.is_none());
+        self.keep = keep.or(self.keep.take()).filter(|_| self.cached.is_some());
         // settled when a request goes on from it, which spares the others,
         // or while the backend is idle
         let mark = (prompt.len() - 1) / PREFILL_GRID * PREFILL_GRID;
@@ -659,10 +694,16 @@ impl Backend for CudaBackend<'_> {
     }
 
     fn unsettled(&self) -> bool {
-        self.unsettled.is_some()
+        self.unsettled.is_some() || self.keep.is_some()
     }
 
     fn settle_some(&mut self) {
+        if self.keep.is_some() {
+            let gpu = Arc::clone(&self.gpu);
+            let _seat = gpu.seat();
+            self.keep_now();
+            return;
+        }
         let Some(from) = self.unsettled.take() else {
             return;
         };
