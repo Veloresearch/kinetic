@@ -54,6 +54,22 @@ pub trait Runner {
     /// Saves what a later truncation needs to return to the current length,
     /// as [`Model::mark`] does.
     fn mark(&self, state: &mut Self::State);
+    /// Runs `tokens` as [`Runner::forward`] does, marking `state` at each
+    /// length in `marks`, ascending and inside the run.
+    fn forward_marked(&self, state: &mut Self::State, tokens: &[u32], marks: &[usize]) -> Vec<f32> {
+        let mut logits = Vec::new();
+        let mut rest = tokens;
+        for &m in marks {
+            let (stretch, tail) = rest.split_at(m - self.len(state));
+            logits = self.forward(state, stretch);
+            self.mark(state);
+            rest = tail;
+        }
+        if !rest.is_empty() {
+            logits = self.forward(state, rest);
+        }
+        logits
+    }
     /// Seconds per byte of host state that [`Runner::restore`] is expected
     /// to take before any restore has been timed.
     fn restore_rate(&self) -> f64;
@@ -488,11 +504,10 @@ impl<'m> Warm<'m> {
         memory.map(|(i, hit, _)| (i, hit))
     }
 
-    /// Runs `tokens` in batches that end on the grid, at length `branch`
-    /// and at multiples of the alignment, up to `batches_per_call` of
-    /// those at a time, marking the state on the grid and
-    /// at `branch`, and returns the logits after the last token. Models whose
-    /// caches cut back anywhere need no marks.
+    /// Runs `tokens` in calls of up to `batches_per_call` batches that end
+    /// at multiples of the alignment, marking the state on the grid and at
+    /// length `branch` inside each call, and returns the logits after the
+    /// last token. Models whose caches cut back anywhere need no marks.
     fn run<R: Runner>(
         &self,
         runner: &R,
@@ -505,20 +520,26 @@ impl<'m> Warm<'m> {
         let mut rest = tokens;
         while !rest.is_empty() {
             let len = runner.len(state);
-            let mark = self.grid.map(|g| match next(len, g) {
-                on_grid if branch > len => on_grid.min(branch),
-                on_grid => on_grid,
-            });
             let cut = match self.align {
                 1 => usize::MAX,
                 align => next(len, align) + (self.batches_per_call - 1) * align,
             };
-            let stop = mark.unwrap_or(usize::MAX).min(cut);
-            let (batch, tail) = rest.split_at((stop - len).min(rest.len()));
-            logits = runner.forward(state, batch);
-            if Some(runner.len(state)) == mark {
-                runner.mark(state);
-            }
+            let (batch, tail) = rest.split_at((cut - len).min(rest.len()));
+            let end = len + batch.len();
+            // the grid's points in the batch, and where the prompt leaves
+            // the cached ones
+            let marks: Vec<usize> = match self.grid {
+                Some(g) => {
+                    let mut marks: Vec<usize> = (len / g + 1..=end / g).map(|k| k * g).collect();
+                    if branch > len && branch <= end && !branch.is_multiple_of(g) {
+                        marks.push(branch);
+                        marks.sort_unstable();
+                    }
+                    marks
+                }
+                None => Vec::new(),
+            };
+            logits = runner.forward_marked(state, batch, &marks);
             rest = tail;
         }
         logits
