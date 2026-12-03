@@ -11,6 +11,12 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 - Microsoft Phi-3 Mini 4K Instruct (`phi3`) on the CPU, tested with
   Microsoft's Q4_K_M GGUF. The 128K variant is not supported.
 
+### Fixed
+
+- Gemma 3 models from Ollama now load when their GGUF headers omit the
+  normalization epsilon or rotary settings
+  ([#45](https://github.com/Veloresearch/kinetic/pull/45)).
+
 ## [0.1.1] - 2026-11-27
 
 Inkling 2 Mini on NVIDIA and AMD GPUs, also on cards with 6 GB, macOS on

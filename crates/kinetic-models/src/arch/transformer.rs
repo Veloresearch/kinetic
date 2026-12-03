@@ -339,6 +339,12 @@ mod tests {
 
         // Non-Gemma families still require `attention.layer_norm_rms_epsilon`.
         let llama_file = ollama_gemma3("llama", 131_072, &[]);
-        assert!(crate::load(&llama_file).is_err());
+        let err = crate::load(&llama_file)
+            .err()
+            .expect("missing Llama epsilon");
+        assert_eq!(
+            err.to_string(),
+            "missing hyperparameter attention.layer_norm_rms_epsilon"
+        );
     }
 }
