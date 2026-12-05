@@ -57,12 +57,14 @@ pub struct Kernels {
     pub(crate) attn_prepare: Function,
     /// By query heads per block: 1 and 2.
     pub(crate) attn_chunk: [Function; 2],
+    pub(crate) attn_chunk_96: [Function; 2],
     /// Attention for batches larger than [`MAX_BATCH`], where the device has
     /// the shared memory it needs.
     pub(crate) attn_flash: Option<Function>,
     /// The same in f32 without tensor cores, for heads of 128 to 512.
     pub(crate) attn_tile: Option<Function>,
     pub(crate) attn_combine: Function,
+    pub(crate) attn_combine_96: Function,
     pub(crate) attn_copy_kv: Function,
     pub(crate) delta_conv: Function,
     pub(crate) delta_conv_batch: Function,
@@ -211,9 +213,14 @@ impl Kernels {
                 module.function(c"attn_chunk_1")?,
                 module.function(c"attn_chunk_2")?,
             ],
+            attn_chunk_96: [
+                module.function(c"attn_chunk_96_1")?,
+                module.function(c"attn_chunk_96_2")?,
+            ],
             attn_flash,
             attn_tile,
             attn_combine: module.function(c"attn_combine")?,
+            attn_combine_96: module.function(c"attn_combine_96")?,
             attn_copy_kv: module.function(c"attn_copy_kv")?,
             delta_conv: module.function(c"delta_conv")?,
             delta_conv_batch: module.function(c"delta_conv_batch")?,
