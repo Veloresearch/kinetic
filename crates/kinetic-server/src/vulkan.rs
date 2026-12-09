@@ -267,7 +267,7 @@ impl<'a> Run<VulkanModel<'a>> for VulkanBackend<'a> {
         if let (Some(warm), Some(k)) = (self.warm.as_mut(), keep) {
             // kept in memory either way; a failed disk write only means the
             // next run starts colder
-            let _ = warm.insert(&k.tokens, &k.state, &k.logits);
+            let _ = warm.insert(&k.tokens, k.state, &k.logits);
         }
         // the token chosen last is never run
         self.replied = seq.tokens.len() > prompt.len();

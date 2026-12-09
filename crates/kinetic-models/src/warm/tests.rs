@@ -216,7 +216,7 @@ fn warm_prefills_match_cold_ones() {
     let mut warm = Warm::new(&model, id, 1 << 30);
     let a = warm.prefill(&first);
     assert_eq!(a.hit, 0);
-    warm.insert(&first, &a.state, &a.logits).unwrap();
+    warm.insert(&first, a.state.clone(), &a.logits).unwrap();
 
     let b = warm.prefill(&second);
     let want_hit = Meta {
@@ -254,7 +254,7 @@ fn warm_prefills_match_cold_ones() {
 
     // Where the second prompt left the first is marked, so a third one
     // resumes right after the shared system prompt.
-    warm.insert(&second, &b.state, &b.logits).unwrap();
+    warm.insert(&second, b.state.clone(), &b.logits).unwrap();
     assert_eq!(warm.prefill(&ask(6, 30)).hit, system.len());
 
     // The next request of an agent loop resumes where this one ended, off
@@ -271,7 +271,7 @@ fn warm_prefills_match_cold_ones() {
         bits(&want),
         "off-grid warm and cold differ"
     );
-    warm.insert(&longer, &c.state, &c.logits).unwrap();
+    warm.insert(&longer, c.state.clone(), &c.logits).unwrap();
     assert_eq!(
         warm.entries.len(),
         2,
@@ -282,7 +282,7 @@ fn warm_prefills_match_cold_ones() {
     Warm::new(&model, id, 0)
         .with_disk(&dir, 1 << 30)
         .unwrap()
-        .insert(&first, &a.state, &a.logits)
+        .insert(&first, a.state.clone(), &a.logits)
         .unwrap();
     let mut reopened = Warm::new(&model, id, 1 << 30)
         .with_disk(&dir, 1 << 30)
@@ -335,10 +335,12 @@ fn time_to_first_token() {
     let mut warm = Warm::new(&model, model_id(&path).unwrap(), 2 << 30);
     let cold = warm.prefill(&first);
     let start = Instant::now();
-    warm.insert(&first, &cold.state, &cold.logits).unwrap();
+    warm.insert(&first, cold.state.clone(), &cold.logits)
+        .unwrap();
     let insert = start.elapsed();
     let hit = warm.prefill(&second);
-    warm.insert(&second, &hit.state, &hit.logits).unwrap();
+    warm.insert(&second, hit.state.clone(), &hit.logits)
+        .unwrap();
     let branched = warm.prefill(&third);
     let repeat = warm.prefill(&first);
 
@@ -404,7 +406,9 @@ fn time_to_first_token() {
         let id = model_id(&path).unwrap();
         let mut saving = Warm::new(&model, id, 0).with_disk(&dir, 1 << 30).unwrap();
         let start = Instant::now();
-        saving.insert(&first, &cold.state, &cold.logits).unwrap();
+        saving
+            .insert(&first, cold.state.clone(), &cold.logits)
+            .unwrap();
         // Dropping the cache waits for its background write.
         drop(saving);
         let write = start.elapsed();
