@@ -122,6 +122,14 @@ Signed-off-by: Your Name <you@example.com>
 Pull requests with unsigned commits cannot be merged. To sign commits you
 already made, run `git rebase --signoff main` and force-push your branch.
 
+## What a commit message carries
+
+A commit message explains the change and carries your `Signed-off-by` line.
+Nothing else is kept in the history: links to an assistant's session,
+`Co-authored-by` lines naming a tool, and "generated with" notes are removed
+when a pull request is squashed. Use whatever tools you like to write the
+code; we only ask that the history read as a record of the change itself.
+
 ## License
 
 Kinetic is licensed under the [Apache License 2.0](LICENSE). Contributions
