@@ -8,8 +8,8 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 
 ### Models
 
-- Microsoft Phi-3 Mini 4K Instruct (`phi3`) on the CPU, tested with
-  Microsoft's Q4_K_M GGUF. The 128K variant is not supported.
+- Microsoft Phi-3 Mini 4K Instruct (`phi3`) on the CPU and on Vulkan, tested
+  with Microsoft's Q4_K_M GGUF. The 128K variant is not supported.
 
 ### Fixed
 

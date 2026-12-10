@@ -51,8 +51,8 @@ when you run `kinetic` alone, and `kinetic update`. Everything else is in the
 
 Still known:
 
-- On Vulkan, LFM2.5 MoE gives logits that differ from the CPU's, and the first tokens of an
-  answer can differ; dense models and Inkling 2 match.
+- On Vulkan, LFM2.5 MoE and Phi-3 Mini 4K Q4_K_M can give different logits and greedy
+  tokens from the CPU on the same prompt. Other tested dense models and Inkling 2 match.
 - Gemma 4 26B A4B runs on the CPU only.
 - With a very long context on a small GPU (32,000 tokens on 6 GB), plain generation is slower
   than llama.cpp's; up to 8,000 tokens Kinetic is ahead.
@@ -573,7 +573,7 @@ Examples: [Python, C and Rust](https://veloresearch.github.io/kinetic/bindings.h
 | Gemma 4 | `gemma4` | E2B and E4B with images, 12B and 31B; the 26B A4B mixture of experts on the CPU |
 | Qwen3, Qwen2.5 | `qwen3`, `qwen2` | thinking and tool calls |
 | Llama 3, Mistral, Mistral Nemo, SmolLM2 | `llama` | |
-| Microsoft Phi-3 Mini 4K Instruct | `phi3` | Microsoft's Q4_K_M GGUF; use `--device cpu` for the tested configuration. CUDA and 128K are not supported |
+| Microsoft Phi-3 Mini 4K Instruct | `phi3` | Microsoft's Q4_K_M GGUF on CPU and Vulkan. CUDA and 128K are not supported |
 | Gemma 3 | `gemma3` | |
 | LFM3, LFM2 | `lfm3`, `lfm2` | convolution and attention |
 | Granite 3 and 4.0 | `granite`, `granitehybrid`, `granitemoe` | dense, hybrid, MoE |
@@ -623,12 +623,12 @@ checks every hash and the signature. Format: [FORMAT.md](crates/kinetic-ktc/FORM
 | | CPU | NVIDIA (CUDA) | Vulkan |
 |---|---|---|---|
 | Hardware | x86-64 with AVX2, Apple Silicon | GTX 10, P100, newer | AMD, Intel, NVIDIA; Apple through Metal |
-| Models | all | all text models but Gemma 4 26B A4B | Llama, Qwen, LFM3, Inkling 2 and other MoE |
+| Models | all | all text models but Gemma 4 26B A4B | Llama, Qwen, LFM3, Phi-3 Mini 4K, Inkling 2 and other MoE |
 | Bigger than the GPU | | layer split, MoE offload | MoE offload |
 | Needs | nothing | the NVIDIA driver | the graphics driver |
 
-Vulkan runs Llama, Qwen2.5, Qwen3, Qwen3.5, LFM3 and mixture-of-experts models such as
-Inkling 2 today, also on AMD's older GCN and Vega GPUs. `--device auto`
+Vulkan runs Llama, Qwen2.5, Qwen3, Qwen3.5, LFM3, Phi-3 Mini 4K and mixture-of-experts
+models such as Inkling 2 today, also on AMD's older GCN and Vega GPUs. `--device auto`
 (the default) tries CUDA, then Vulkan, then the CPU, and prints one line
 when it skips a device and why; `--device cuda`, `vulkan` or `cpu` picks one.
 
@@ -787,7 +787,7 @@ faster still.
 <details>
 <summary><b>Does it work with AMD or Intel graphics?</b></summary>
 
-Yes, through Vulkan, for Llama, Qwen2.5, Qwen3, Qwen3.5, LFM3 and
+Yes, through Vulkan, for Llama, Qwen2.5, Qwen3, Qwen3.5, LFM3, Phi-3 Mini 4K and
 mixture-of-experts models such as Inkling 2 today, also on AMD's older GCN and
 Vega GPUs; more architectures are coming. Other models run on the CPU on those
 machines.
