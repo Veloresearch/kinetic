@@ -1130,8 +1130,13 @@ impl<'m> CudaModel<'m> {
                     // perf: a driver that cannot record across devices
                     // still runs the step, a launch per kernel
                     Err(e) if !self.shards.is_empty() || n > 1 => {
+                        let what = if self.shards.is_empty() {
+                            "passes of several tokens on one GPU"
+                        } else {
+                            "decode steps across GPUs"
+                        };
                         eprintln!(
-                            "kinetic: recording decode steps across GPUs failed ({e}); running them kernel by kernel"
+                            "kinetic: recording {what} failed ({e}); running them kernel by kernel"
                         );
                         self.unrecorded.set(true);
                     }

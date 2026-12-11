@@ -6,6 +6,14 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 
 ## [Unreleased]
 
+### Devices
+
+- `--split-mode row` (`-sm row`) splits every layer of a dense model over two
+  CUDA GPUs by heads and rows, so both work on each token at once, with
+  results that differ slightly from one GPU's. It needs peer access between
+  the GPUs; without it, use `--split-mode layer`
+  ([#40](https://github.com/Veloresearch/kinetic/pull/40), @brianporeilly).
+
 ## [0.1.1] - 2026-11-27
 
 Inkling 2 Mini on NVIDIA and AMD GPUs, also on cards with 6 GB, macOS on
@@ -88,10 +96,6 @@ home screen in the terminal.
   [#22](https://github.com/Veloresearch/kinetic/pull/22), @brianporeilly).
 - Several CUDA GPUs: `--gpus 0,1` on `run`, `chat`, `serve` and `bench` spreads
   a dense model's layers over them, with the same output as on one GPU.
-  `--split-mode row` (`-sm row`) instead splits every layer over two GPUs
-  by heads and rows, so both work on each token at once: answers about one
-  and a half times as fast, with results that differ slightly from one
-  GPU's.
   A prediction block drafts from the first GPU. Mixture-of-experts models,
   Gemma 4 E2B/E4B and shared passes stay on one GPU for now. `kinetic fit
   --gpus` estimates for them, `kinetic doctor` times the copies between each
