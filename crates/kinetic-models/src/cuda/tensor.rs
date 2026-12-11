@@ -200,9 +200,7 @@ impl CudaModel<'_> {
     /// The buffers and streams of a second pass in flight, when every layer
     /// is split over distinct devices.
     pub(super) fn new_overlap(&self, one_pass: bool) -> kinetic_cuda::Result<Option<Overlap>> {
-        // prototype: KINETIC_ONE_PASS=1 turns it off for comparisons
-        let off = one_pass || std::env::var("KINETIC_ONE_PASS").is_ok_and(|v| v == "1");
-        if !self.tensor || self.one_device() || off {
+        if !self.tensor || self.one_device() || one_pass {
             return Ok(None);
         }
         let work = self.new_work(self.batch_rows())?;

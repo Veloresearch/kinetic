@@ -11,6 +11,14 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 - Microsoft Phi-3 Mini 4K Instruct (`phi3`) on the CPU, tested with
   Microsoft's Q4_K_M GGUF. The 128K variant is not supported.
 
+### Devices
+
+- `--split-mode row` (`-sm row`) splits every layer of a dense model over two
+  CUDA GPUs by heads and rows, so both work on each token at once, with
+  results that differ slightly from one GPU's. It needs peer access between
+  the GPUs; without it, use `--split-mode layer`
+  ([#40](https://github.com/Veloresearch/kinetic/pull/40), @brianporeilly).
+
 ### Fixed
 
 - Gemma 3 models from Ollama now load when their GGUF headers omit the
@@ -99,10 +107,6 @@ home screen in the terminal.
   [#22](https://github.com/Veloresearch/kinetic/pull/22), @brianporeilly).
 - Several CUDA GPUs: `--gpus 0,1` on `run`, `chat`, `serve` and `bench` spreads
   a dense model's layers over them, with the same output as on one GPU.
-  `--split-mode row` (`-sm row`) instead splits every layer over two GPUs
-  by heads and rows, so both work on each token at once: answers about one
-  and a half times as fast, with results that differ slightly from one
-  GPU's.
   A prediction block drafts from the first GPU. Mixture-of-experts models,
   Gemma 4 E2B/E4B and shared passes stay on one GPU for now. `kinetic fit
   --gpus` estimates for them, `kinetic doctor` times the copies between each
