@@ -77,6 +77,10 @@ impl Disk {
         grid: Option<usize>,
     ) -> io::Result<()> {
         self.wait();
+        // trimming would delete it, after every file older than it
+        if !self.holds(bytes as u64) {
+            return Ok(());
+        }
         let mut key = Hasher::default();
         key.word(self.model_id);
         meta.tokens.iter().for_each(|&t| key.word(t.into()));
@@ -128,6 +132,13 @@ impl Disk {
         entry
     }
 
+    /// Whether a file for an entry of `bytes` in memory fits the budget,
+    /// with room for what the file adds: a header, lengths and mark
+    /// positions.
+    pub fn holds(&self, bytes: u64) -> bool {
+        bytes + bytes / 1024 + (1 << 20) <= self.budget
+    }
+
     /// Waits for the background write, if one is running.
     fn wait(&mut self) {
         if let Some(writing) = self.writing.take() {
@@ -165,6 +176,11 @@ fn create_private_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
     builder.create(dir)
+}
+
+/// Bytes of every file this module writes in `dir`.
+pub fn cache_bytes(dir: &Path) -> u64 {
+    cache_files(dir).map_or(0, |files| files.iter().map(|f| f.1).sum())
 }
 
 /// Every file this module writes, finished or not, with its size and age.
