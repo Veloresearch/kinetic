@@ -2,7 +2,7 @@
 //! and the throughput of each GEMV kernel on decode-sized shapes.
 //!
 //! ```text
-//! cargo run --release -p kinetic-vulkan --example bandwidth [-- [model.gguf] [--device N]]
+//! cargo run --release -p kinetic-vulkan --example vulkan_bandwidth [-- [model.gguf] [--device N]]
 //! ```
 //!
 //! Weights come from the GGUF file when it has a tensor of the same type and

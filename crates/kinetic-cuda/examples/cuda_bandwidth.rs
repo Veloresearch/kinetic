@@ -5,7 +5,7 @@
 //! input keeps its rate.
 //!
 //! ```text
-//! cargo run --release -p kinetic-cuda --example bandwidth [-- model.gguf]
+//! cargo run --release -p kinetic-cuda --example cuda_bandwidth [-- model.gguf]
 //! ```
 //!
 //! Weights come from the GGUF file when it has a tensor of the same type and
