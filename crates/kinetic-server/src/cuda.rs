@@ -437,7 +437,8 @@ impl<'a> CudaBackend<'a> {
     }
 
     /// Copies the state kept for the warm cache, if any, from the cached
-    /// sequence into the cache.
+    /// sequence into the cache, the layers [`Backend::settle_some`] has not
+    /// copied yet at once.
     fn keep_now(&mut self) {
         let Some(k) = self.keep.take() else {
             return;
@@ -445,8 +446,7 @@ impl<'a> CudaBackend<'a> {
         let seq = self.cached.as_ref().expect("the sequence of a kept state");
         let state = device(self.gpu.host_state_from(self.model, &seq.state, k.snap));
         if let Some(warm) = self.warm.as_mut() {
-            // The state is kept in memory either way; a failed disk write
-            // only means the next run starts colder.
+            // a failed disk write only means the next run starts colder
             let _ = warm.insert(&k.tokens, state, &k.logits);
         }
     }
@@ -649,6 +649,10 @@ impl<'a> CudaBackend<'a> {
     }
 }
 
+/// The most layers of a kept state [`Backend::settle_some`] copies from
+/// the device at once: a request that comes in meanwhile waits for one.
+const KEEP_PIECE: usize = 1;
+
 /// The most tokens of a reply [`Backend::settle_some`] runs again at once,
 /// which a request that comes meanwhile waits for.
 const SETTLE_PIECE: usize = 2 * PREFILL_GRID;
@@ -774,10 +778,13 @@ impl Backend for CudaBackend<'_> {
     }
 
     fn settle_some(&mut self) {
-        if self.keep.is_some() {
+        if let Some(k) = self.keep.as_mut() {
             let gpu = Arc::clone(&self.gpu);
             let _seat = gpu.seat();
-            self.keep_now();
+            let seq = self.cached.as_ref().expect("the sequence of a kept state");
+            if device(gpu.copy_some(self.model, &seq.state, &mut k.snap, KEEP_PIECE)) {
+                self.keep_now();
+            }
             return;
         }
         let Some(from) = self.unsettled.take() else {
