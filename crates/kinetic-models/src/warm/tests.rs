@@ -300,6 +300,52 @@ fn warm_prefills_match_cold_ones() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A warm prefill in calls of several aligned batches, as the CPU and CUDA
+/// servers run them, where the second prompt leaves the first between two
+/// grid points: the mark there falls inside a call, which moves where the
+/// calls after it end. Every cut stays on the alignment, so the logits are
+/// those of a cold run, bit for bit.
+#[test]
+#[ignore = "needs KINETIC_TEST_GGUF"]
+fn warm_calls_match_cold_ones() {
+    const ALIGN: usize = 32;
+    let (path, file) = test_model();
+    let model = crate::load(&file).unwrap();
+    let vocab = model.n_vocab();
+    let id = model_id(&path).unwrap();
+    let mut warm = Warm::new(&model, id, 1 << 30)
+        .aligned(ALIGN)
+        .batches_per_call(8);
+    let Some(grid) = warm.grid else {
+        eprintln!("skipped: the model's caches cut back anywhere, so it has no marks");
+        return;
+    };
+    assert!(grid > 5 * ALIGN, "grid {grid}");
+    // the prompts part 5 batches and 7 tokens past a grid point
+    let system = tokens(3 * grid + 5 * ALIGN + 7, 3, vocab);
+    let branch = 3 * grid + 5 * ALIGN;
+    let ask = |seed, n| [system.clone(), tokens(n, seed, vocab)].concat();
+    // the second runs on for more than a call past the branch
+    let (first, second) = (ask(4, 50), ask(5, 700));
+
+    let a = warm.prefill(&first);
+    warm.insert(&first, &a.state, &a.logits).unwrap();
+    let b = warm.prefill(&second);
+    assert_eq!(b.hit, 3 * grid);
+    assert!(
+        b.state.marks().any(|m| m == branch),
+        "no mark at the branch"
+    );
+
+    let mut cold = model.new_state();
+    let want = model.forward_batch(&mut cold, &second);
+    assert_eq!(bits(&b.logits), bits(&want), "warm and cold differ");
+    assert_eq!(
+        continue_greedy(&model, &mut b.state.clone(), &b.logits, 4),
+        continue_greedy(&model, &mut cold, &want, 4)
+    );
+}
+
 #[test]
 #[ignore = "needs KINETIC_TEST_GGUF"]
 fn a_state_over_the_disk_budget_leaves_the_files_there() {

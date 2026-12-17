@@ -322,9 +322,10 @@ impl CudaModel<'_> {
 
     /// Runs `tokens`, marking `state` as [`Runner::mark`] does at each
     /// length in `marks`, ascending and inside the run, and returns the
-    /// logits after the last token. Only the last stretch goes through the
-    /// output head, so the passes before a mark run as in a cold prompt,
-    /// two at once where they can.
+    /// logits after the last token. With two passes in flight, only the
+    /// last stretch goes through the output head, so the passes before a
+    /// mark pair as in a cold prompt; elsewhere every stretch reads it, as
+    /// separate calls would.
     pub fn run_marked(
         &self,
         model: &Model,
@@ -341,7 +342,8 @@ impl CudaModel<'_> {
             );
             let (stretch, tail) = rest.split_at(m - state.pos);
             let last = tail.is_empty();
-            let out = self.forward(state, stretch, false, last, last)?;
+            let head = last || self.overlap.is_none();
+            let out = self.forward(state, stretch, false, last, head)?;
             if last {
                 logits = out.logits;
             }
