@@ -18,7 +18,7 @@ speed-up ever changes the answer.
 
 <br>
 
-[![Windows, Linux and macOS](https://img.shields.io/badge/Windows,_Linux,_macOS-x86--64_and_Apple_Silicon-DCD5E2?labelColor=1C1A1F&style=flat-square)](#install)
+[![Windows, Linux and macOS](https://img.shields.io/badge/Windows,_Linux,_macOS-x86--64_and_Apple_Silicon-DCD5E2?labelColor=1C1A1F&style=flat-square)](#get-started-in-three-steps)
 [![GPUs](https://img.shields.io/badge/NVIDIA,_AMD,_Intel-GPUs-E2AC80?labelColor=1C1A1F&style=flat-square)](#devices)
 [![API](https://img.shields.io/badge/API-OpenAI--compatible-DCD5E2?labelColor=1C1A1F&style=flat-square)](#use-it-from-your-app)
 [![License](https://img.shields.io/badge/license-Apache--2.0-DCD5E2?labelColor=1C1A1F&style=flat-square)](LICENSE)

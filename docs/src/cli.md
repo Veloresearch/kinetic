@@ -168,6 +168,7 @@ seeded answer is the same for the same seed.
 | `-t`, `--threads <N>` | CPU threads [default: all] |
 | `--device <auto\|cpu\|cuda\|vulkan>` | where the model runs; `auto` tries CUDA, then Vulkan, then the CPU [default: auto]; see [Devices](devices.md) |
 | `--gpu-layers <N>` | most layers on the GPU, the rest on the CPU [default: as many as fit]; see [Devices](devices.md#dense-models-larger-than-the-gpu) |
+| `--gpu-reserve <MIB>` | MiB of GPU memory CUDA leaves free for the desktop and other programs [default: the larger of 600 MiB and a tenth of the GPU] |
 | `--gpus <LIST>` | CUDA GPUs to spread the layers over, such as `0,1`; the first also holds the embeddings and output head [default: 0]; see [Devices](devices.md#several-gpus) |
 | `--split-mode <layer\|row>` | how `--gpus` divides the model: `layer` gives each GPU a run of whole layers, `row` (or `tensor`) splits every layer over two GPUs, faster but with slightly different results [default: layer]; see [Devices](devices.md#every-layer-over-two-gpus) |
 | `--cache-dir <DIR>` | where Warm Start keeps prompt states [default: `kinetic/warm` in the user's cache directory] |
@@ -267,6 +268,7 @@ kinetic serve Qwen3.5-4B-Q4_K_M.gguf --mmproj Qwen3.5-4B-mmproj-F16.gguf
 | `--port <PORT>` | port [default: 8080, or 11434 with `--ollama`] |
 | `--ollama` | listen on Ollama's port, so apps made for Ollama work unchanged |
 | `--mmproj <FILE>` | projector of a multimodal model, so requests may carry images, and sound when it has an audio tower |
+| `--parallel <N>` | requests answered at once, sharing each pass over the weights (llama.cpp's `-np`) [CPU default: as many as half the free memory holds at full context, up to 4]; see [Server](server.md) |
 | `--alias <NAME>` | model name the API reports [default: the file's name] |
 | `--api-key <KEY>` | require `Authorization: Bearer <KEY>` (or `X-Api-Key: <KEY>`) on every route but `/health`; others get 401 |
 | `--open` | open the [console](server.md#console) in the default browser once the server is listening |
@@ -310,11 +312,12 @@ kinetic bench model.gguf --device cpu -t 6 -r 5 --json
 |---|---|
 | `-r`, `--repetitions <N>` | runs of each test; the best is reported [default: 3] |
 | `-t`, `--threads <N>` | CPU threads [default: all] |
-| `--device <auto\|cpu\|cuda>` | the device to measure [default: auto] |
+| `--device <auto\|cpu\|cuda\|vulkan>` | the device to measure [default: auto] |
 | `--gpus <LIST>` | CUDA GPUs to spread the layers over, as for `run` |
 | `--split-mode <layer\|row>` | how `--gpus` divides the model, as for `run` |
 | `--json` | print the results as one JSON object |
 | `--compare [LLAMA_BENCH]` | also run llama.cpp on the same file and print a card with both; see [bench --compare](#bench---compare) |
+| `-d`, `--depth <N>` | tokens already in the context when the generation test starts, as llama-bench's `-d`; the test is then reported as `tg128 @ d<N>` [default: 0]; cannot be used with `--compare` |
 | `--off <LIST>` | turn speed technologies off, as for `run`; bench measures RAD-1 (the edit tests), Shortlist and Torque |
 
 Four tests, each the best of `-r` runs:
