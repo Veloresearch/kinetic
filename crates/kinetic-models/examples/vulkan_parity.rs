@@ -118,7 +118,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let cold = warm.prefill_on(&runner, &ids);
     let host = gpu.host_state(&model, &cold.state)?;
-    warm.insert(&ids, &host, &cold.logits)?;
+    warm.insert(&ids, host, &cold.logits)?;
     let mut hot = warm.prefill_on(&runner, &ids);
     let mut restored = vec![argmax(&hot.logits)];
     for step in 1..n {

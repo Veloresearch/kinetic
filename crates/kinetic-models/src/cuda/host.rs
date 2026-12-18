@@ -234,6 +234,113 @@ impl CudaModel<'_> {
         Ok(host)
     }
 
+    /// Starts a host copy of `state` at its length now, for
+    /// [`CudaModel::host_state_from`] to finish once `state` has run on:
+    /// marks `state` there and copies its marks, which `state` keeps for
+    /// its own cuts. What a mark does not hold stays on the device, where
+    /// running on leaves it as it is.
+    pub fn snapshot(&self, model: &Model, state: &mut CudaState) -> kinetic_cuda::Result<Snapshot> {
+        assert!(state.checkpoint.is_none(), "snapshot inside a checkpoint");
+        let marked = state.marks.last().is_some_and(|m| m.pos == state.pos);
+        self.mark(model, state)?;
+        Ok(Snapshot {
+            pos: state.pos,
+            marks: state.marks.clone(),
+            added: !marked,
+            host: None,
+            copied: 0,
+        })
+    }
+
+    /// The host form of `state` as it was at `snap`, as
+    /// [`CudaModel::host_state`] gave it then. `state` must have run on
+    /// from there, or been cut back no further than there, since.
+    pub fn host_state_from(
+        &self,
+        model: &Model,
+        state: &CudaState,
+        mut snap: Snapshot,
+    ) -> kinetic_cuda::Result<State> {
+        while !self.copy_some(model, state, &mut snap, usize::MAX)? {}
+        let Snapshot {
+            mut marks,
+            added,
+            host,
+            ..
+        } = snap;
+        let mut host = host.expect("a finished copy");
+        // a mark at the state's own length is never needed
+        if added {
+            marks.pop();
+        }
+        host.marks = marks;
+        Ok(host)
+    }
+
+    /// Goes on with the host copy of `state` at `snap`, reading at most
+    /// `layers` layers from the device, and returns whether it is whole;
+    /// [`CudaModel::host_state_from`] then finishes it at once. `state`
+    /// may run on between the pieces, as there.
+    pub fn copy_some(
+        &self,
+        model: &Model,
+        state: &CudaState,
+        snap: &mut Snapshot,
+        layers: usize,
+    ) -> kinetic_cuda::Result<bool> {
+        assert!(
+            state.pos >= snap.pos,
+            "the state was cut back past its snapshot"
+        );
+        let Snapshot {
+            pos,
+            marks,
+            host,
+            copied,
+            ..
+        } = snap;
+        let pos = *pos;
+        let mark = marks
+            .last()
+            .filter(|m| m.pos == pos)
+            .expect("a mark at the snapshot");
+        let host = host.get_or_insert_with(|| {
+            let mut host = model.new_state();
+            host.pos = pos;
+            let fronts = model.layers.iter().zip(&state.work.front);
+            for (i, ((layer, ls), hs)) in fronts.zip(&mut host.layers).enumerate() {
+                *hs = match &mark.layers[i] {
+                    Some(saved) => saved.clone(),
+                    None => {
+                        let mut ls = ls.clone();
+                        layer.mixer.truncate(&mut ls, pos);
+                        ls
+                    }
+                };
+            }
+            host
+        });
+        let mut read = 0;
+        while *copied < host.layers.len() - self.front && read < layers {
+            let i = *copied;
+            let hs = &mut host.layers[self.front + i];
+            match &mark.layers[self.front + i] {
+                Some(saved) => *hs = saved.clone(),
+                // caches that cut back in place keep their first `pos` rows,
+                // joined from every device a row split puts them on
+                None => {
+                    let bufs = self.save_layer(&state.work, i, pos)?;
+                    for (dst, src) in hs.buffers_mut().into_iter().zip(bufs) {
+                        *dst = src;
+                    }
+                    read += 1;
+                }
+            }
+            *copied += 1;
+        }
+        Ok(*copied == host.layers.len() - self.front)
+    }
+
     /// A new device state holding `state`, the host form of one this model
     /// ran, as [`CudaModel::host_state`] or the warm cache give it.
     pub fn device_state(&self, state: &State) -> kinetic_cuda::Result<CudaState> {
@@ -439,6 +546,30 @@ impl CudaModel<'_> {
             layer.mixer.load(gpu, ls, pos, &own)?;
         }
         Ok(())
+    }
+}
+
+/// A host copy of a device state begun by [`CudaModel::snapshot`]: its
+/// length and its marks, the last of them at that length.
+pub struct Snapshot {
+    pos: usize,
+    marks: Vec<Mark>,
+    /// Whether [`CudaModel::snapshot`] made that last mark, which the
+    /// state did not have.
+    added: bool,
+    /// The host copy so far, and how many device layers it holds.
+    host: Option<State>,
+    copied: usize,
+}
+
+impl Snapshot {
+    /// The length of the state copied.
+    pub fn len(&self) -> usize {
+        self.pos
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.pos == 0
     }
 }
 
