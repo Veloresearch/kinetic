@@ -158,7 +158,7 @@ impl CudaModel<'_> {
     }
 
     fn alone(&self, run: &mut Run) -> kinetic_cuda::Result<Ran> {
-        let out = self.forward(run.state, run.tokens, run.all_rows, run.logits)?;
+        let out = self.forward(run.state, run.tokens, run.all_rows, run.logits, true)?;
         Ok(Ran {
             greedy: out.greedy,
             forward: Forward {
