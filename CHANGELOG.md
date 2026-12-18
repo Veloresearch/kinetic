@@ -6,6 +6,19 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
 
 ## [Unreleased]
 
+### Models
+
+- DSpark drafters in llama.cpp's layout (architecture `dflash` with a
+  fusion layer, a Markov bias, an optional reduced vocabulary and
+  confidence head), such as the `LFM3-1.7B-DSpark-GGUF` files: on the CPU,
+  through `--model-draft` (`-md`), as one more RAD-1 source. Its drafts
+  match llama.cpp's for 807 of 819 tokens on LFM3-1.7B, the rest down to
+  Q8 rounding. It runs on the CPU only for now: `--model-draft` with
+  `--device cuda` or `--device vulkan` is an error, and `--device auto`
+  runs the model on the CPU, saying why.
+- A drafter published for the model keeps drafting when the server
+  resumes a prompt from a cached prefix.
+
 ## [0.1.1 (15.12.2026)] - 2026-12-15
 
 ### Speed

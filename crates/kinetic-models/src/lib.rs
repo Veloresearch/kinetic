@@ -36,6 +36,7 @@ use kinetic_gguf::TensorSource;
 
 pub use arch::dflash2::{Dflash2, Dflash2State};
 pub use arch::dspark::{Dspark, DsparkState};
+pub use arch::dspark_fused::{FusedDspark, FusedDsparkState};
 pub use arch::rope::{RopeScaling, ScalingKind};
 use arch::{Basics, Body, Stack};
 #[cfg(feature = "trace")]

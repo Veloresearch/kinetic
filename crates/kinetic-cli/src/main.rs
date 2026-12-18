@@ -471,9 +471,9 @@ struct RuntimeArgs {
     /// LoRA adapters with scales, as FILE:SCALE, comma-separated; repeatable
     #[arg(long, value_name = "FILE:SCALE", value_delimiter = ',')]
     lora_scaled: Vec<String>,
-    /// A drafter published for the model, such as a DFlash2 GGUF, that
-    /// RAD-1 drafts with beside its own drafters [default: one found beside
-    /// the model file]
+    /// A drafter published for the model, such as a DFlash2 GGUF, or a
+    /// DSpark drafter made for llama.cpp (CPU only), that RAD-1 drafts with
+    /// beside its own drafters [default: one found beside the model file]
     #[arg(long, value_name = "FILE")]
     model_draft: Option<PathBuf>,
     #[command(flatten)]
@@ -1302,6 +1302,27 @@ impl<'a> Draft<'a> {
     }
 }
 
+/// Why the drafter `--model-draft` names cannot run beside a model on the
+/// GPU `kind`: a DFlash2 drafter runs beside a CUDA model, any other only
+/// on the CPU. A drafter is never left out without a word.
+fn misplaced_draft(
+    draft: Option<&Draft>,
+    kind: Device,
+    runtime: &RuntimeArgs,
+) -> Option<kinetic_models::LoadError> {
+    let named = runtime.model_draft.as_deref()?;
+    let arch = draft?.file.header().architecture().unwrap_or_default();
+    let runs = match arch {
+        "dflash2" if kind == Device::Cuda => return None,
+        "dflash2" => "on the CPU or with --device cuda",
+        _ => "on the CPU only for now; add --device cpu",
+    };
+    Some(kinetic_models::LoadError(format!(
+        "--model-draft {}: a {arch} drafter runs {runs}",
+        named.display()
+    )))
+}
+
 /// Backends for one model on one device, one per request answered at once.
 struct Placed<'a> {
     backends: Vec<Box<dyn Backend + 'a>>,
@@ -1321,9 +1342,14 @@ fn backend<'a>(
     context: usize,
     parallel: Option<usize>,
 ) -> Result<(Placed<'a>, Device)> {
-    let picked = gpu::pick(runtime.device, |kind| match kind {
-        Device::Cuda => cuda_backend(model, draft, path, runtime, context, parallel),
-        _ => vulkan_backend(model, path, runtime, context),
+    let picked = gpu::pick(runtime.device, |kind| {
+        if let Some(e) = misplaced_draft(draft, kind, runtime) {
+            return Some(Err(e));
+        }
+        match kind {
+            Device::Cuda => cuda_backend(model, draft, path, runtime, context, parallel),
+            _ => vulkan_backend(model, path, runtime, context),
+        }
     })?;
     if let Some(gpu) = picked {
         return Ok(gpu);
