@@ -665,6 +665,9 @@ struct GenArgs {
     /// --reasoning
     #[arg(long, value_name = "on|off", value_parser = ["on", "off", "auto"], default_value = "on")]
     reasoning: String,
+    /// Stop generating tokens when TEXT is encountered; repeat for more
+    #[arg(long = "stop", value_name = "TEXT")]
+    stop: Vec<String>,
     #[command(flatten)]
     samplers: SamplerArgs,
     #[command(flatten)]
@@ -688,7 +691,7 @@ impl GenArgs {
                 .max_tokens
                 .and_then(|n| usize::try_from(n).ok())
                 .filter(|&n| n > 0),
-            stop: Vec::new(),
+            stop: self.stop.clone(),
             grammar: None,
         }
     }
