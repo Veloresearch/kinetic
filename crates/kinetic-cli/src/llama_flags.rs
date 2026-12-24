@@ -107,10 +107,6 @@ const UNSUPPORTED: &[(&[&str], &str)] = &[
         "name the Hugging Face repository instead: `-hf <org>/<repo>[:<quant>]`",
     ),
     (
-        &["-f", "--file"],
-        "pipe the prompt in: kinetic run <model> < prompt.txt",
-    ),
-    (
         &["--control-vector", "--control-vector-scaled"],
         "control vectors are not supported yet; LoRA adapters are, with --lora",
     ),
@@ -274,8 +270,6 @@ mod tests {
     fn pull_keeps_its_own_file_flag() {
         let line = ["kinetic", "pull", "org/repo", "--file", "model-Q4_K_M.gguf"];
         assert_eq!(translate(args(&line)).unwrap(), args(&line));
-        // Other commands still get the llama.cpp explanation.
-        assert!(translate(args(&["kinetic", "run", "m.gguf", "--file", "p"])).is_err());
     }
 
     #[test]
