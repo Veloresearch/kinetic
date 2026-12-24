@@ -21,7 +21,6 @@
 | `--chat-template` | built-in template names are not supported; pass a Jinja file with --chat-template-file |
 | `--draft`, `--draft-max`, `--draft-min`, `-ngld` | speculative decoding is automatic; a drafter published for the model goes in --model-draft |
 | `-mu`, `--model-url` | name the Hugging Face repository instead: `-hf <org>/<repo>[:<quant>]` |
-| `-f`, `--file` | pipe the prompt in: `kinetic run <model> < prompt.txt` |
 | `--control-vector`, `--control-vector-scaled` | control vectors are not supported yet; LoRA adapters are, with --lora |
 | `--grammar`, `--grammar-file`, `-j`, `--json-schema` | constrained output is in the server, through `grammar` and `response_format` |
 | `--api-key-file` | pass the key itself with --api-key |

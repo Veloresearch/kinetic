@@ -42,18 +42,7 @@ repeatable `--stop` flag to `run` and `chat`.
 - Where: `crates/kinetic-cli/src/main.rs` (`GenArgs::request`)
 - Done when: `kinetic run m.gguf "Count to ten" --stop 5` ends before 5.
 
-## 5. `-f`/`--file` for `kinetic run`
-
-llama.cpp users type `-f prompt.txt`; Kinetic answers that they should pipe
-the prompt in. Accept the flag and read the file instead, and remove it from
-the list of unsupported flags.
-
-- Where: `crates/kinetic-cli/src/main.rs`, `llama_flags.rs`, then
-  `python scripts/llama_flags_doc.py`
-- Done when: `kinetic run m.gguf -f prompt.txt` works and the docs table is
-  regenerated.
-
-## 6. Constrained output in `kinetic run`
+## 5. Constrained output in `kinetic run`
 
 The server takes `grammar` and `response_format`; the command line does not.
 Add `--grammar-file <FILE>` and `--json-schema <JSON>` (llama.cpp's names),
@@ -64,7 +53,7 @@ does.
 - Done when: `kinetic run m.gguf "Is the sky blue?" --grammar-file yesno.gbnf`
   prints `yes` or `no`.
 
-## 7. Python: more sampling arguments
+## 6. Python: more sampling arguments
 
 `Model.generate` and `Model.chat` take `max_tokens`, `temperature` and
 `seed`. Add `top_k`, `top_p`, `min_p`, `repeat_penalty` and `stop`.
@@ -72,7 +61,7 @@ does.
 - Where: `bindings/python/src/lib.rs`, `bindings/python/tests/test_model.py`
 - Done when: the new arguments are tested and listed in `bindings/python/README.md`.
 
-## 8. Python: model properties
+## 7. Python: model properties
 
 Expose `context_length`, `is_embedding` and `embedding_size` on
 `kinetic.Model`; the Rust crate has them.
@@ -80,7 +69,7 @@ Expose `context_length`, `is_embedding` and `embedding_size` on
 - Where: `bindings/python/src/lib.rs`
 - Done when: each has a test.
 
-## 9. C API: start a session over
+## 8. C API: start a session over
 
 Add `kinetic_session_clear(session)`, which forgets the turns and keeps the
 system prompt, so a caller need not free and recreate sessions.
@@ -88,7 +77,7 @@ system prompt, so a caller need not free and recreate sessions.
 - Where: `crates/kinetic-capi/src/lib.rs`, `include/kinetic.h`, `tests/api.rs`
 - Done when: tested, and documented in the header.
 
-## 10. `kinetic bench -p` and `-n`
+## 9. `kinetic bench -p` and `-n`
 
 Let `bench` take the prompt and generation lengths, as `llama-bench -p 512
 -n 128` does, defaulting to today's 512 and 128.
@@ -96,7 +85,7 @@ Let `bench` take the prompt and generation lengths, as `llama-bench -p 512
 - Where: `crates/kinetic-cli/src/bench.rs`
 - Done when: `kinetic bench m.gguf -p 1024 -n 64` prints `pp1024` and `tg64`.
 
-## 11. Warn about `--device` with embedding models
+## 10. Warn about `--device` with embedding models
 
 Embedding and reranking models always run on the CPU, but `kinetic serve
 bge.gguf --device cuda` silently ignores the flag. Fail for `cuda`, as text
@@ -105,7 +94,7 @@ models do when the GPU is not usable.
 - Where: `crates/kinetic-cli/src/main.rs` (`Command::Serve`)
 - Done when: the command exits with 1 and a clear message.
 
-## 12. A new BPE pre-tokenizer
+## 11. A new BPE pre-tokenizer
 
 Files whose `tokenizer.ggml.pre` Kinetic does not know fail to load. Add one
 that a popular model uses (for example `deepseek-v3`, `tekken` or
@@ -115,7 +104,7 @@ that a popular model uses (for example `deepseek-v3`, `tekken` or
 - Done when: a test compares the token ids of a few lines of mixed text,
   numbers and code with `llama-tokenize` on the same file.
 
-## 13. Docker: keep Warm Start's cache
+## 12. Docker: keep Warm Start's cache
 
 The images run as a system user made with `--no-create-home`, so the
 default cache directory is probably not writable and Warm Start falls back
@@ -126,7 +115,7 @@ directory (for example a `/cache` volume passed as `--cache-dir`).
 - Done when: `docker run ... -v kinetic-cache:/cache` keeps states across
   restarts, without a warning.
 
-## 14. Shell completions
+## 13. Shell completions
 
 `kinetic completions bash|zsh|fish|powershell` printing a completion
 script, with `clap_complete` (MIT or Apache-2.0).
@@ -135,7 +124,7 @@ script, with `clap_complete` (MIT or Apache-2.0).
 - Done when: the scripts complete subcommands and flags, and the docs say how
   to install them.
 
-## 15. `kinetic chat`: save a conversation
+## 14. `kinetic chat`: save a conversation
 
 `/save FILE` writes the conversation as JSON messages, in the shape the
 server takes, so a chat can be replayed with `curl`.
@@ -144,7 +133,7 @@ server takes, so a chat can be replayed with `curl`.
 - Done when: the saved file sent to `/v1/chat/completions` continues the
   conversation.
 
-## 16. Fused QKV weights (Phi-3 and others)
+## 15. Fused QKV weights (Phi-3 and others)
 
 Some transformers store one `attn_qkv.weight` instead of three matrices;
 `arch/transformer.rs` rejects them. Split the fused matrix into the three
@@ -154,7 +143,7 @@ views at load time.
 - Done when: a Phi-3 mini GGUF loads, matches llama.cpp's greedy output for
   the first 32 tokens, and passes the `architectures` identity tests.
 
-## 17. Docs: using Kinetic from editors and chat apps
+## 16. Docs: using Kinetic from editors and chat apps
 
 A page with tested settings for a few popular OpenAI-compatible clients
 (an editor assistant, a chat UI, an agent framework): base URL, model name,
@@ -163,7 +152,7 @@ what works and what does not.
 - Where: `docs/src/`, `docs/src/SUMMARY.md`
 - Done when: each setting was tried against `kinetic serve`.
 
-## 18. `/v1/models`: more about the model
+## 17. `/v1/models`: more about the model
 
 Add the architecture, the device and whether the server takes images to the
 `/v1/models` entry (as extra fields, which OpenAI clients ignore).
