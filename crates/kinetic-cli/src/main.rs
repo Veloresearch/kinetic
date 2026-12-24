@@ -100,6 +100,14 @@ enum Command {
             conflicts_with = "prompt"
         )]
         prompt_flag: Option<String>,
+        /// The prompt, read from a file
+        #[arg(
+            short = 'f',
+            long = "--file",
+            value_name = "FILE",
+            conflicts_with_all = ["prompt", "prompt_flag"],
+        )]
+        prompt_file: Option<PathBuf>,
         /// Write a receipt that reproduces the answer to FILE
         #[arg(long, value_name = "FILE", conflicts_with_all = ["image", "audio"])]
         receipt: Option<PathBuf>,
@@ -791,6 +799,7 @@ fn run(cli: Cli) -> Result<()> {
             model,
             prompt,
             prompt_flag,
+            prompt_file,
             receipt,
             mmproj,
             image,
@@ -802,7 +811,10 @@ fn run(cli: Cli) -> Result<()> {
                 (Some(_), Some(extra)) => {
                     return Err(format!("unexpected argument {extra:?}").into())
                 }
-                (first, prompt) => first.or(prompt).or(prompt_flag),
+                (first, prompt) => first
+                    .or(prompt)
+                    .or(prompt_flag)
+                    .or(prompt_file.and_then(|f| std::fs::read_to_string(f).ok())),
             };
             let read = |paths: &[PathBuf]| {
                 paths
