@@ -107,6 +107,8 @@ When stdout goes to a file or a pipe, the speed is also shown live on
 stderr. Only the answer goes to stdout, so `kinetic run ... > answer.txt`
 captures just the text.
 
+`--file FILE` reads the prompt from a file.
+
 `--receipt FILE` also writes a [receipt](receipts.md) for the answer: the
 model's hash, the build, the device class, the prompt tokens, every sampling
 setting with the seed, and the output tokens. Without `--seed`, a fresh seed
