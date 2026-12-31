@@ -141,6 +141,7 @@ kinetic run LFM3-Omni-2B-Q4_K_M.gguf --mmproj mmproj-LFM3-Omni-2B-Q8_0.gguf --au
 | `--min-p <P>` | skip tokens less than P times as likely as the best |
 | `--repeat-penalty <X>` | penalty for repeating recent tokens; 1 for none |
 | `--reasoning off` | `chat` starts with the model's reasoning off (llama.cpp's `-rea off`); `/think` turns it on |
+| `--stop <TEXT>` | stop generating tokens when TEXT is encountered; repeat for more |
 | `-s`, `--seed <N>` | seed for repeatable sampling |
 | `--presence-penalty <X>`, `--frequency-penalty <X>` | subtracted from the logits of recent tokens, once or per time seen |
 | `--typical <P>` | locally typical sampling; 1 for none |
