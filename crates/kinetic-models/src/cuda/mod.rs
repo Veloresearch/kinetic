@@ -80,7 +80,7 @@ use tensor::Part;
 
 pub use dflash2::CudaDflash2;
 pub use experts::{Plan, PoolPlan, Stats};
-pub use host::CudaRunner;
+pub use host::{CudaRunner, Snapshot};
 pub use lanes::{Ran, Run};
 pub use mtp::CudaMtpState;
 pub use split::Placement;
