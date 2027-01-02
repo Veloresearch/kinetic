@@ -16,6 +16,10 @@ the rules in [Versioning](https://veloresearch.github.io/kinetic/versioning.html
   Q8 rounding. It runs on the CPU only for now: `--model-draft` with
   `--device cuda` or `--device vulkan` is an error, and `--device auto`
   runs the model on the CPU, saying why.
+- An explicitly named DFlash2 drafter (`--model-draft`) runs on CUDA or the
+  CPU. With `--device vulkan` (including Metal on macOS) the CLI now
+  reports an error instead of silently omitting the drafter. Under
+  `--device auto`, it tries CUDA and otherwise uses the CPU.
 - A drafter published for the model keeps drafting when the server
   resumes a prompt from a cached prefix.
 

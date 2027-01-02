@@ -222,6 +222,13 @@ impl<'a> Loader<'a> {
             )));
         }
         let data = self.file.tensor_data(t);
+        if t.ty.bytes_for(len as u64) != Some(data.len() as u64) {
+            return Err(LoadError(format!(
+                "{name}: {} bytes do not match {len} values of type {:?}",
+                data.len(),
+                t.ty
+            )));
+        }
         let values: Vec<i64> = match t.ty {
             TensorType::I32 => data
                 .chunks_exact(4)
@@ -344,6 +351,21 @@ mod tests {
         let err = l.check_all_read(&[]).unwrap_err().0;
         assert!(err.ends_with(": left, b"), "{err}");
         l.check_all_read(&["left", "b"]).unwrap();
+    }
+
+    #[test]
+    fn index_views_must_match_their_declared_length() {
+        for ty in [TensorType::I32, TensorType::I64] {
+            let source = kinetic_gguf::testing::header(&[], &[("d2t", &[2], ty)]);
+            assert_eq!(Loader::new(&source).indices("d2t", 2, 10).unwrap(), [0, 0]);
+        }
+
+        // The test source returns a four-byte view, not the eight bytes requested.
+        let mut source = file(Vec::new(), &["d2t"]);
+        source.0.tensors[0].ty = TensorType::I64;
+        source.0.tensors[0].size = 8;
+        let err = Loader::new(&source).indices("d2t", 1, 10).unwrap_err();
+        assert!(err.0.contains("d2t: 4 bytes"), "{err}");
     }
 
     #[test]

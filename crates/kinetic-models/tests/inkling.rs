@@ -892,6 +892,28 @@ fn speculative_greedy_with_the_fused_drafter_is_plain_greedy() {
     }
 }
 
+/// Equal embedding widths do not make different active vocabularies compatible.
+#[test]
+fn the_fused_drafter_refuses_a_target_with_more_tokens() {
+    use kinetic_models::speculative::{companion_taps, load_companion};
+
+    let mut target = model(&REFERENCE);
+    let (_, size) = target
+        .header
+        .metadata
+        .iter_mut()
+        .find(|(key, _)| key == "inkling2_loop.vocab_size_unpadded")
+        .unwrap();
+    *size = Value::U32(11); // Still within the twelve rows of the embedding table.
+    let target = kinetic_models::load(&target).unwrap();
+    let file = tiny_fused_drafter(tiny_fused_keys(), &[]);
+    let drafter = load_companion(&file).unwrap();
+    assert_eq!(drafter.n_embd(), target.n_embd());
+    assert_eq!((drafter.vocab(), target.n_vocab()), (10, 11));
+    // The same pairing call that the CPU CLI uses, before it enables drafting.
+    assert!(companion_taps(&*drafter, &target).is_err());
+}
+
 /// An explicit fused drafter fits a target of its width and is refused by
 /// one of another; it is never picked up beside a model on its own.
 #[test]
