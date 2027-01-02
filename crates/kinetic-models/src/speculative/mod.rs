@@ -58,7 +58,7 @@ pub use cost::Costs;
 pub use dflash2::Dflash2Companion;
 pub use draft::Draft;
 pub use dry::dry_breakers;
-pub use dspark::DsparkCompanion;
+pub use dspark::{DsparkCompanion, FusedDsparkCompanion};
 pub use ensemble::Ensemble;
 pub use host::Host;
 pub use logprobs::{Logprobs, TokenLogprob};

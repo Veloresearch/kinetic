@@ -73,6 +73,13 @@ propose the next draft:
   the size, and the same drafts on a GPU, which runs BF16 weights as Q8_0.
   The drafter reads, after each of its target layers, the input the next
   layer's token mixer takes from the model's residual streams.
+- **A DSpark drafter, when you pass one.** llama.cpp's DSpark drafters
+  (`*-DSpark-GGUF`, architecture `dflash` with a fusion layer) draft a block
+  of tokens from the target's hidden states at a few layers. Pass one with
+  `--model-draft <file>`; it then competes with the sources above. It runs
+  on the CPU only for now (`--device cpu`; a GPU named with `--device` is
+  an error), and a server that resumes a cached prefix gives it only the
+  tokens after the prefix.
 
 A draft can branch into a tree of alternatives, all checked in the same
 pass, with each row seeing only its own path (as in SpecInfer, Miao et al.,

@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use kinetic_gguf::{Gguf, GgufFile, TensorSource};
 
 use super::dflash2::Dflash2Companion;
-use super::dspark::DsparkCompanion;
+use super::dspark::{DsparkCompanion, FusedDsparkCompanion};
 use super::{Draft, Drafter, Host, Lookup, Target};
-use crate::{Dflash2, Dspark, LoadError};
+use crate::{Dflash2, Dspark, FusedDspark, LoadError};
 
 /// A drafter that belongs to a target model: it reads hidden states the
 /// target returns for every kept token and drafts the tokens after an
@@ -109,6 +109,8 @@ pub struct CompanionDrafter<C> {
     /// Where each of the companion's target layers sits in a row of the
     /// target's hidden states, in units of its width.
     slots: Vec<usize>,
+    /// The last token committed since the last reset.
+    last: Option<u32>,
     pub lookup: Option<Lookup>,
 }
 
@@ -136,6 +138,7 @@ impl<C: Companion> CompanionDrafter<C> {
         Ok(CompanionDrafter {
             companion,
             slots,
+            last: None,
             // Only long matches: they beat the drafter on repeated text and
             // rarely misfire on new text.
             lookup: Some(Lookup::new(3, 4)),
@@ -143,11 +146,18 @@ impl<C: Companion> CompanionDrafter<C> {
     }
 
     /// The companion's tokens after the last of `context` and their
-    /// chances, when every token before it is committed.
+    /// chances, when the tokens committed run up to the one before it.
+    ///
+    /// A server that resumes a sequence from a cached prefix resets the
+    /// drafter and commits only the tokens after the prefix, so those need
+    /// not start at the first of `context`: with rotary positions only the
+    /// distances between committed positions matter, and the drafter drafts
+    /// from what it saw, as if the prefix were not there.
     fn draft<M: Host>(&mut self, model: &M, context: &[u32], limit: usize) -> Vec<(u32, f32)> {
+        let follows = context.len() >= 2 && self.last == Some(context[context.len() - 2]);
         let c = &mut self.companion;
         match context.last() {
-            Some(&anchor) if c.committed() > 0 && c.committed() + 1 == context.len() => {
+            Some(&anchor) if c.committed() > 0 && c.committed() < context.len() && follows => {
                 let n = limit.min(c.max_draft());
                 c.draft(anchor, n, &|t| model.embedding(t), &|h| {
                     model.head_logits(h)
@@ -214,6 +224,7 @@ impl<M: Host, C: Companion> Drafter<M> for CompanionDrafter<C> {
             .copied()
             .collect();
         self.companion.commit(&features);
+        self.last = tokens.last().copied();
     }
 
     fn propose(&mut self, model: &M, context: &[u32], limit: usize) -> Vec<u32> {
@@ -244,20 +255,24 @@ impl<M: Host, C: Companion> Drafter<M> for CompanionDrafter<C> {
 
     fn reset(&mut self, _model: &M) {
         self.companion.reset();
+        self.last = None;
     }
 }
 
 type LoadCompanion =
     for<'a> fn(&'a dyn TensorSource) -> Result<Box<dyn Companion + Send + 'a>, LoadError>;
 
-/// Drafters published beside their targets: the target architectures, how
-/// the drafter's file name in the target's folder looks, the drafter's
-/// architecture, the keys its header must share with the target's, each
-/// under its own architecture, and how to load it.
+/// Drafters Kinetic runs: the target architectures it finds them for by
+/// name, an empty list for drafters named only with `--model-draft`; how
+/// the drafter's file name in the target's folder looks; the drafter's
+/// architecture; how to tell its file apart from other drafters of that
+/// architecture; the keys its header must share with the target's, each
+/// under its own architecture; and how to load it.
 struct Pairing {
     targets: &'static [&'static str],
     name: fn(&str) -> bool,
     arch: &'static str,
+    detect: fn(&dyn TensorSource) -> bool,
     matching: &'static [&'static str],
     load: LoadCompanion,
 }
@@ -267,6 +282,7 @@ const PAIRINGS: &[Pairing] = &[
         targets: &["inkling2", "inkling2_loop"],
         name: |n| n.starts_with("dspark-") && n.ends_with(".gguf"),
         arch: "dflash",
+        detect: |file| !FusedDspark::detect(file),
         matching: &["embedding_length", "vocab_size_unpadded"],
         load: |file| Ok(Box::new(DsparkCompanion::new(Dspark::load(file)?))),
     },
@@ -274,8 +290,22 @@ const PAIRINGS: &[Pairing] = &[
         targets: &["qwen4exp"],
         name: |n| n.to_ascii_lowercase().contains("dflash2") && n.ends_with(".gguf"),
         arch: "dflash2",
+        detect: |_| true,
         matching: &["embedding_length"],
         load: |file| Ok(Box::new(Dflash2Companion::new(Dflash2::load(file)?))),
+    },
+    // llama.cpp's `draft-dspark` drafters, for any target the CPU runs
+    Pairing {
+        targets: &[],
+        name: |_| false,
+        arch: "dflash",
+        detect: FusedDspark::detect,
+        matching: &["embedding_length"],
+        load: |file| {
+            Ok(Box::new(FusedDsparkCompanion::new(FusedDspark::load(
+                file,
+            )?)))
+        },
     },
 ];
 
@@ -292,7 +322,10 @@ pub fn find_companion(
     let path = match explicit {
         Some(path) => path.to_path_buf(),
         None => {
-            let Some(pairing) = PAIRINGS.iter().find(|p| p.targets.contains(&arch)) else {
+            let Some(pairing) = PAIRINGS
+                .iter()
+                .find(|p| !p.targets.is_empty() && p.targets.contains(&arch))
+            else {
                 return Ok(None);
             };
             let folder = target.parent().unwrap_or(Path::new("."));
@@ -320,7 +353,8 @@ pub fn find_companion(
     let drafter_arch = drafter.architecture().unwrap_or_default();
     let Some(pairing) = PAIRINGS
         .iter()
-        .find(|p| p.targets.contains(&arch) && p.arch == drafter_arch)
+        .find(|p| p.arch == drafter_arch && (p.detect)(&file))
+        .filter(|p| p.targets.is_empty() || p.targets.contains(&arch))
     else {
         return Err(LoadError(format!(
             "{} is not a drafter for this {arch} model",
@@ -348,7 +382,7 @@ pub fn load_companion(
     let arch = file.header().architecture().unwrap_or_default();
     let pairing = PAIRINGS
         .iter()
-        .find(|p| p.arch == arch)
+        .find(|p| p.arch == arch && (p.detect)(file))
         .ok_or_else(|| LoadError(format!("{arch} is not a drafter Kinetic runs")))?;
     (pairing.load)(file)
 }

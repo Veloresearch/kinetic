@@ -2,7 +2,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 
 use kinetic_gguf::{Gguf, TensorInfo, TensorSource, Value};
-use kinetic_quant::{dequantize, Matrix};
+use kinetic_quant::{dequantize, Matrix, TensorType};
 
 use crate::blocks::{Activation, Experts, SwiGlu};
 use crate::LoadError;
@@ -211,6 +211,46 @@ impl<'a> Loader<'a> {
         Ok(out)
     }
 
+    /// A tensor of `len` integer indices stored as I32 or I64, each checked
+    /// to be below `bound`.
+    pub fn indices(&self, name: &str, len: usize, bound: usize) -> Result<Vec<u32>, LoadError> {
+        let t = self.tensor(name)?;
+        if t.elements() != len as u64 {
+            return Err(LoadError(format!(
+                "{name} has {} values, expected {len}",
+                t.elements()
+            )));
+        }
+        let data = self.file.tensor_data(t);
+        if t.ty.bytes_for(len as u64) != Some(data.len() as u64) {
+            return Err(LoadError(format!(
+                "{name}: {} bytes do not match {len} values of type {:?}",
+                data.len(),
+                t.ty
+            )));
+        }
+        let values: Vec<i64> = match t.ty {
+            TensorType::I32 => data
+                .chunks_exact(4)
+                .map(|b| i32::from_le_bytes(b.try_into().unwrap()) as i64)
+                .collect(),
+            TensorType::I64 => data
+                .chunks_exact(8)
+                .map(|b| i64::from_le_bytes(b.try_into().unwrap()))
+                .collect(),
+            ty => return Err(LoadError(format!("{name} is {ty:?}, expected I32 or I64"))),
+        };
+        values
+            .into_iter()
+            .map(|v| {
+                u32::try_from(v)
+                    .ok()
+                    .filter(|&v| (v as usize) < bound)
+                    .ok_or_else(|| LoadError(format!("{name} holds {v}, out of range")))
+            })
+            .collect()
+    }
+
     /// [`Loader::vector`] for a tensor the file may leave out.
     pub fn optional_vector(&self, name: &str, len: usize) -> Result<Option<Vec<f32>>, LoadError> {
         match self.header().tensor(name) {
@@ -311,6 +351,21 @@ mod tests {
         let err = l.check_all_read(&[]).unwrap_err().0;
         assert!(err.ends_with(": left, b"), "{err}");
         l.check_all_read(&["left", "b"]).unwrap();
+    }
+
+    #[test]
+    fn index_views_must_match_their_declared_length() {
+        for ty in [TensorType::I32, TensorType::I64] {
+            let source = kinetic_gguf::testing::header(&[], &[("d2t", &[2], ty)]);
+            assert_eq!(Loader::new(&source).indices("d2t", 2, 10).unwrap(), [0, 0]);
+        }
+
+        // The test source returns a four-byte view, not the eight bytes requested.
+        let mut source = file(Vec::new(), &["d2t"]);
+        source.0.tensors[0].ty = TensorType::I64;
+        source.0.tensors[0].size = 8;
+        let err = Loader::new(&source).indices("d2t", 1, 10).unwrap_err();
+        assert!(err.0.contains("d2t: 4 bytes"), "{err}");
     }
 
     #[test]
